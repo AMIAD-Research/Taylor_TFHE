@@ -1,0 +1,32 @@
+[project]
+name = "tfhe-precis"
+version = "0.1.0"
+description = "Implementation of TFHE in JAX (GPU)"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "jax[cuda12]>=0.4.30",
+    "numpy",
+    "scipy",
+    "matplotlib",
+]
+
+# Le depot est une collection de scripts (pas un paquet installable) :
+# uv installe seulement les dependances.
+#
+# Creation du venv "jaxtfhe" :
+#   UV_PROJECT_ENVIRONMENT=jaxtfhe uv sync
+#   source jaxtfhe/bin/activate
+#
+# Sans uv :
+#   python3.12 -m venv jaxtfhe && source jaxtfhe/bin/activate
+#   pip install "jax[cuda12]" numpy scipy matplotlib
+[tool.uv]
+package = false
+# nvidia-cudnn-cu12 9.29.0.40 n'a qu'une wheel Windows sur PyPI
+constraint-dependencies = ["nvidia-cudnn-cu12<9.29"]
+
+[tool.ruff]
+line-length = 90
+target-version = "py312"
+exclude = [".git", "jaxtfhe"]
