@@ -40,13 +40,12 @@ os.environ["JAX_ENABLE_PGLE"] = 'True'
 
 
 
-def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second=None,var_e_ms=0.):
-    # L2 LUT (f_second given): the entries of f include the truncation
-    # bias mu_trunc(x0) = f''(x0) var_e_ms/2, as in pbs_precis.get_LUT.
+def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second,var_e_ms):
+    # Debiased LUT: the entries of f include the truncation bias
+    # mu_trunc(x0) = f''(x0) var_e_ms/2, as in pbs_precis.get_LUT.
     x_index = jnp.arange(-t/4,t/4,t/degree_lut)
     f_values = f(x_index)
-    if f_second is not None:
-        f_values = f_values + 0.5*var_e_ms*f_second(x_index)*jnp.ones_like(x_index)
+    f_values = f_values + 0.5*var_e_ms*f_second(x_index)*jnp.ones_like(x_index)
     f_lut = jnp.round(
             beta_f*f_values/2
         )
@@ -70,7 +69,7 @@ def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second=None,var_e_ms=0.):
 
 
 
-def main(params, lut="L2"):
+def main(params):
     beta_x = params["beta_x"]
     beta_f = params["beta_f"]
     collapse = params["collapse"]
@@ -148,10 +147,7 @@ def main(params, lut="L2"):
     estimated_noise = t*var_fhe_19**0.5
     # (14) standard deviation of the modulus switch error, in units of x
     std_e_ms = t*(n_keyswitch_bootstrapping/24)**0.5/degree_lut
-    if lut == "L2":
-        encrypted_LUT = get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second,std_e_ms**2)
-    else:
-        encrypted_LUT = get_LUT(f,f_prime,degree_lut,beta_f,t,rho)
+    encrypted_LUT = get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second,std_e_ms**2)
     error = 0
     noise = []
     noise_dl = []
@@ -235,7 +231,6 @@ def main(params, lut="L2"):
     
     noise = jnp.concat(noise)
     noise_dl = jnp.concat(noise_dl)
-    print(f"LUT : {lut}")
     print(f"Empirical noise mean : {jnp.mean(noise)}  (standard error {jnp.std(noise)/len(noise)**0.5})")
     print(f"Empirical MAE : {jnp.mean(jnp.abs(noise))}")
     print(f"Empirical noise std : {jnp.std(noise)}")
@@ -246,9 +241,8 @@ def main(params, lut="L2"):
 
 if __name__ == "__main__":
     parser = get_parser()
-    parser.add_argument("--lut", choices=["L2", "classical"], default="L2")
     args = parser.parse_args()
     params = build_params(args)
-    main(params, args.lut)
+    main(params)
 
 

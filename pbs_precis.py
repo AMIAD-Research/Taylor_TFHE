@@ -49,17 +49,15 @@ FUNCTIONS = {
 }
 
 
-def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second=None,var_e_ms=0.):
+def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second,var_e_ms):
     # Many-LUT test polynomial (18): f/2 on even indices, f'/(2 N rho)
-    # on odd indices.
-    # L2 LUT (f_second given): the entries of f include the truncation
-    # bias (20), mu_trunc(x0) = f''(x0) var_e_ms/2 (var_e_ms in units
-    # of x). The output f(x0) + mu_trunc(x0) - e f'(x0) is unbiased to second
-    # order; the entries of f' are unchanged.
+    # on odd indices. The entries of f include the truncation bias (20),
+    # mu_trunc(x0) = f''(x0) var_e_ms/2 (var_e_ms in units of x), see (32):
+    # the output f(x0) + mu_trunc(x0) - e f'(x0) is unbiased to second order.
+    # The entries of f' are unchanged.
     x_index = jnp.arange(-t/4,t/4,t/degree_lut)
     f_values = f(x_index)
-    if f_second is not None:
-        f_values = f_values + 0.5*var_e_ms*f_second(x_index)*jnp.ones_like(x_index)
+    f_values = f_values + 0.5*var_e_ms*f_second(x_index)*jnp.ones_like(x_index)
     f_lut = jnp.round(
             beta_f*f_values/2
         )
@@ -76,7 +74,7 @@ def get_LUT(f,f_prime,degree_lut,beta_f,t,rho,f_second=None,var_e_ms=0.):
     return mask, masked
 
 
-def main(params, function, lut="L2"):
+def main(params, function):
     beta_x = params["beta_x"]
     beta_f = params["beta_f"]
     collapse = params["collapse"]
@@ -135,13 +133,9 @@ def main(params, function, lut="L2"):
     # the noise of the homomorphic operations
     # the noise due to the truncation of the Taylor series
     E_f2 = quad(lambda x: float(f_second(x))**2, x_min, x_max)[0]/(x_max - x_min)
-    E_f1 = quad(lambda x: float(f_second(x)), x_min, x_max)[0]/(x_max - x_min)
-    # Variance of the Taylor remainder e_trunc:
-    #   classical LUT: f''(x) e^2/2,               var_e_ms^2 (3 E[f''^2] - E[f'']^2)/4
-    #   L2 LUT       : f''(x) (e^2 - var_e_ms)/2,  var_e_ms^2 E[f''^2]/2 (zero mean in x)
-    var_trunc_classique = var_e_ms**2*(3*E_f2 - E_f1**2)/4
-    var_trunc_L2 = var_e_ms**2*E_f2/2
-    var_trunc_theorie = var_trunc_L2 if lut == "L2" else var_trunc_classique
+    # Variance of the Taylor remainder e_trunc = f''(x) (e^2 - var_e_ms)/2
+    # (debiased LUT, zero mean in x): var_e_ms^2 E[f''^2]/2, (21).
+    var_trunc_theorie = var_e_ms**2*E_f2/2
     # (22) forward finite difference of the many-LUT, e_fd = f''(x) e_ML/(4N^2) on the
     # torus, i.e. n f_T''^2/(64 N^4), in units of f: n t^4 E[f''^2]/(64 N^4).
     var_fd = n*t**4*E_f2/(64*N**4)
@@ -163,10 +157,7 @@ def main(params, function, lut="L2"):
     batch_size = 400
     n_run = n_test//batch_size
 
-    if lut == "L2":
-        encrypted_LUT = get_LUT(f,f_prime,N,beta_f,t,rho,f_second,var_e_ms)
-    else:
-        encrypted_LUT = get_LUT(f,f_prime,N,beta_f,t,rho)
+    encrypted_LUT = get_LUT(f,f_prime,N,beta_f,t,rho,f_second,var_e_ms)
     noise = []
     times_tot, times_br, times_corr = [], [], []
     for k in range(n_run):
@@ -224,7 +215,7 @@ def main(params, function, lut="L2"):
 
     # ============================ Results ===================================
     print_header("Corrected PBS (pbs_precis)", function, n=n, N=f"2^{int(np.log2(N))}",
-                 rho=rho, LUT=lut,
+                 rho=rho,
                  recover_key="BSK" if share_bsk else f"dedicated (beta 2^{np.log2(beta_rk):g}, l {l_rk})")
     print_noise(float(np.std(noise)), std_tot)
     var_out = sum(budget.values())
@@ -239,7 +230,5 @@ def main(params, function, lut="L2"):
 if __name__ == "__main__":
     parser = get_parser()
     parser.add_argument("--function", choices=sorted(FUNCTIONS), default="sigmoid")
-    parser.add_argument("--lut", choices=["L2", "classique"], default="L2",
-                        help="L2: debiased LUT f + mu_trunc (default); classique: plain LUT f")
     args = parser.parse_args()
-    main(build_params(args), args.function, args.lut)
+    main(build_params(args), args.function)
